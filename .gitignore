@@ -1,0 +1,9 @@
+# The A100 build is a GitHub release asset, not a git file.
+*.tar.gz
+# Decision records stay on the machine that wrote them.
+adr/
+__pycache__/
+# Tool state that the omc plugin writes on every call.
+.omc/
+# The setup of the machine that runs this repo, as an untracked project skill.
+.claude/
