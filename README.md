@@ -14,8 +14,8 @@ Official Basalt runs only on NVIDIA Blackwell cards. `colab/build_a100.sh` compi
 |---|---|---|
 | `local/serve.sh` | Local machine | Runs Basalt on a local Blackwell GPU. Its flags are set for an RTX 5070 Ti 16 GB. No Colab. |
 | `colab/start.sh` | Local machine | Gets the A100 build and checks its hash. Asks for an A100, then a G4, until one is free. Then uploads the build and runs `prepare_model.py` and `serve.py` on the VM. |
-| `colab/prepare_model.py` | VM, by `colab exec` | Gets the model file (46.5 GB) to `/content/models` from local disk, Drive or Hugging Face, and checks its sha256. |
-| `colab/serve.py` | VM, by `colab exec` | Installs the Basalt build that fits the GPU, stops an old server, then serves on `127.0.0.1:8000` in the foreground. |
+| `colab/prepare_model.py` | VM, by `colab exec` | Gets a model file to `/content/models` and checks its sha256: the Q8_0 pack (62.6 GB) from local disk or Drive, else the NVFP4 pack (46.5 GB) from local disk, Drive or Hugging Face. |
+| `colab/serve.py` | VM, by `colab exec` | Installs the Basalt build that fits the GPU, stops an old server, then serves the Q8_0 pack, or the NVFP4 pack when there is no Q8_0 pack, on `127.0.0.1:8000` in the foreground. |
 | `colab/tunnel.sh` | Local machine | Forwards `localhost:8000` to the VM through `colab ssh --proxy-mode`. |
 | `colab/build_a100.sh` | VM, by hand | Builds `basalt-a100.tar.gz` again. It takes about 10 minutes on an A100. |
 | `colab/basalt-a100.tar.gz.sha256` | Local machine | The hash that `start.sh` checks. |
@@ -73,6 +73,8 @@ You need the `colab` CLI with a signed-in account, and `gh`, signed in. Run all 
    ```
    The script tries again only when Colab returns `503`, which means that no GPU is free. Compute units start to run the moment a GPU is free, also when you are away. Press Ctrl-C to stop the wait.
 
+   If your Drive has the Q8_0 pack, run `DRIVE=1 ./colab/start.sh qwen` and stay at the terminal. When the GPU is free, the script waits for a browser sign-in and for Enter. See [The Q8_0 pack](#the-q8_0-pack).
+
    Wait for the log line `weights  loaded`. It comes about 13 minutes after the GPU is free. The server runs on the VM and stays up after the log view closes.
 
 2. **Open the tunnel (terminal 2, keep it open).**
@@ -102,7 +104,55 @@ You need the `colab` CLI with a signed-in account, and `gh`, signed in. Run all 
    ```
    Do not use `colab stop --all`. It stops every session on the account, also the sessions that do not run this server.
 
-**Keep a copy on Google Drive (optional).** Stop the server, run `colab drivemount -s qwen` in your own terminal (it waits for a browser sign-in and for Enter), then run `colab exec -s qwen --timeout 0 -f colab/prepare_model.py`. The copy goes to `MyDrive/models/qwen4-35b-a3b-uncensored-basalt`. Drive unmounts before the upload ends, so stop the session only after no `/opt/google/drive/drive` process is left on the VM.
+## The Q8_0 pack
+
+A pack with Q8_0 experts gives answers closer to the BF16 model than the NVFP4 pack, but it is slower. Measured on one A100 VM on 2026-12-18:
+
+| Measure | NVFP4 pack | Q8_0 pack |
+|---|---|---|
+| File size | 46.5 GB | 62.6 GB |
+| KLD to the official BF16 model, lower is better (21 conversations, Basalt's reference) | 0.1075 | 0.0771 |
+| Top token the same as BF16 | 91.7% | 92.9% |
+| Prose, tokens/s | 145 | 135 |
+| Code, tokens/s | 280 | 240 |
+| 4 requests at the same time, tokens/s in total | 348 | 276 |
+| Answer after a 1M-token prompt, tokens/s | 94 | 63 |
+| Load time | about 2.5 minutes | about 5.5 minutes |
+| Highest RAM that Basalt reserves | 50 GiB | 71 GiB |
+
+No Hugging Face repo has this pack. Build it on the A100 VM after `serve.py` has installed the A100 build. The GGUF is 59.4 GB, and the build takes about 8 minutes:
+
+```bash
+hf download OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF Qwen4-35B-A3B-Uncensored-Q8_0.gguf \
+  --revision 81a0b3d826fcfb27cdc3a04ee91df94218a451d7 --local-dir /content/q8src
+echo "5bfd1e957ebb901c1737ba6253f1fa1aa4bf1047355a06c4903d48028eb3580f  /content/q8src/Qwen4-35B-A3B-Uncensored-Q8_0.gguf" | sha256sum -c
+rm -f /content/models/Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2.basalt.sha256  # an old marker would certify the new file
+cd /content/basalt-a100
+.venv/bin/python tools/convert/convert.py --gguf /content/q8src/Qwen4-35B-A3B-Uncensored-Q8_0.gguf --compat-bf16 \
+  --sections-from /content/models/Qwen4-35B-A3B-OpenUncensored-Calib-NVFP4-Q8Dense-DFlash2.basalt \
+  --name "Qwen4-35B-A3B OpenUncensored Q8_0" \
+  --out /content/models/Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2.basalt
+```
+
+The experts and the dense weights come from the GGUF. `--sections-from` takes the drafters and the vision encoder from the NVFP4 pack. `Q8_PACK` in `prepare_model.py` holds the size and the sha256 of the tested build. If your build has a different hash, put your values there.
+
+A new VM has no copy of the pack, so keep one on Google Drive. Your Drive needs 62.6 GB free. Until the upload ends, DriveFS also keeps a copy of about 58 GB on the VM disk, so delete `/content/q8src` first.
+
+1. Close the tunnel, then stop the server. `colab drivemount` runs in the VM's kernel, and the server keeps the kernel busy.
+   ```bash
+   colab ssh -s qwen -- 'pkill -f "[s]erve.server"' </dev/null
+   ```
+2. Mount Drive in your own terminal. Sign in with the account that `colab whoami` shows, then press Enter.
+   ```bash
+   colab drivemount -s qwen
+   ```
+3. Copy the pack to `MyDrive/models/qwen4-35b-a3b-uncensored-basalt`, then start the server again.
+   ```bash
+   colab exec -s qwen --timeout 0 -f colab/prepare_model.py
+   colab exec -s qwen --timeout 0 -f colab/serve.py
+   ```
+
+`prepare_model.py` waits while Drive uploads the pack, at about 69 MB/s, so the copy takes about 20 minutes. Stop the session only after no `/opt/google/drive/drive` process is left on the VM. On the next VM, `DRIVE=1 ./colab/start.sh qwen` gets the pack from Drive.
 
 ## Settings that both servers share
 
@@ -137,6 +187,7 @@ The A100 answers 4 requests at the same time, at 333 tokens/s in total.
 ## Not tested
 
 - The server on a G4. The install step ran on an A100 VM, and the official build then refused the A100, as expected.
-- The Drive copy of the model file.
+- A new VM that gets the Q8_0 pack from Drive with `DRIVE=1 ./colab/start.sh`. The upload to Drive ran once, and Drive reported success.
+- The Q8_0 pack on a G4. With `DRIVE=1`, a G4 serves it too.
 - How long Colab keeps the VM when no client sends requests.
 - `build_a100.sh` from start to end in its current form. Its patch steps ran on the fork's source and gave the same patch as the shipped build.

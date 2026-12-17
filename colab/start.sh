@@ -24,5 +24,10 @@ get_gpu() {
 
 until get_gpu; do sleep 60; done
 colab upload -s "$SESSION" basalt-a100.tar.gz /content/basalt-a100.tar.gz # serve.py uses it only on an A100
+# DRIVE=1 mounts Google Drive, so prepare_model.py can take the Q8_0 pack from it.
+# The mount waits for a browser sign-in and for Enter here. When it fails, prepare_model.py uses the NVFP4 pack.
+if [[ ${DRIVE:-} == 1 ]]; then
+  colab drivemount -s "$SESSION" || echo "Drive not mounted" >&2
+fi
 colab exec -s "$SESSION" --timeout 0 -f prepare_model.py
 colab exec -s "$SESSION" --timeout 0 -f serve.py

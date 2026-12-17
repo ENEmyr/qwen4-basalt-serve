@@ -9,10 +9,13 @@ These scripts get a Colab GPU and run the server on it. `start.sh` and `tunnel.s
 - Do not replace `LD_LIBRARY_PATH` on the VM. The NVIDIA driver library is in a folder on that path, and Basalt cannot load it without that folder. Add to the path instead.
 - The server listens on `127.0.0.1` only. `tunnel.sh` is the only way in. Keep it so: the VM has no other access control.
 - When `serve.py` stops an old server, the port stays busy until the old `basalt` process ends. `serve.py` waits for that process before it starts the new one.
+- `serve.py` serves the first pack in its `PACKS` list that has a `.sha256` marker beside it. `prepare_model.py` writes the marker only after the hash check, so a half-copied file is never served. When you add a pack, add it to both scripts.
+- `prepare_model.py` gets the Q8_0 pack only from local disk or Drive (`on_hf=False`). When a copy of it fails the hash check, the script deletes only the local copy. The Drive copy stays, because it can be the only one.
 
 ## Colab CLI
 
 - Give `colab ssh -s NAME -- 'command'` a `< /dev/null`. Without it, the command waits for input.
+- `colab drivemount` runs in the VM's kernel, so it waits while `serve.py` keeps the kernel busy. Before you mount Drive, stop the server process with `pkill -f "[s]erve.server"`. Do not stop the session. The mount also waits for a browser sign-in and for Enter on a terminal, so the user runs it, not an agent's shell.
 - `start.sh` asks for GPUs in a loop, and a session spends compute units from the moment it gets a GPU until `colab stop -s NAME`, also when it is idle. Ask the user before you run `start.sh` or `colab new`.
 
 ## The A100 build

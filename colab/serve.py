@@ -2,7 +2,6 @@
 # Run with: colab exec -s qwen --timeout 0 -f serve.py
 # The foreground run keeps the kernel busy, so Colab keeps the VM alive.
 # Ctrl-C only detaches the local CLI; the server keeps running on the VM.
-import glob
 import hashlib
 import os
 import subprocess
@@ -11,7 +10,12 @@ import urllib.request
 
 PORT = 8000
 CTX = 1048576
-MODEL = glob.glob("/content/models/*.basalt")[0]
+# The first pack that prepare_model.py verified. It writes the .sha256 marker only after the hash check.
+PACKS = ["Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2.basalt",
+         "Qwen4-35B-A3B-OpenUncensored-Calib-NVFP4-Q8Dense-DFlash2.basalt"]
+MODEL = next((p for p in (f"/content/models/{n}" for n in PACKS) if os.path.exists(p) and os.path.exists(p + ".sha256")), None)
+if MODEL is None:
+    raise SystemExit("no verified pack in /content/models. Run prepare_model.py first")
 
 # An official Basalt release runs only on Blackwell (compute capability 12.x), such as the G4.
 # The A100 is 8.0 and needs the build that build_a100.sh makes. start.sh uploads it.
