@@ -1,7 +1,7 @@
 # Put a verified model file on the VM's local disk, and keep a copy on Google Drive.
 # Run with: colab exec -s qwen --timeout 0 -f prepare_model.py
-# It takes the Q8_0 pack from local disk or Drive. With no Q8_0 pack, it takes the NVFP4 pack
-# from local disk, Drive or Hugging Face.
+# It takes a Q8_0 pack from local disk or Drive, the one with the Thai head first. With no Q8_0 pack,
+# it takes the NVFP4 pack from local disk, Drive or Hugging Face.
 import hashlib
 import json
 import os
@@ -14,9 +14,12 @@ import urllib.request
 REPO = "sandpies/Qwen4-35B-A3B-OpenUncensored-Calib-NVFP4-Basalt"
 REVISION = "97e566ab167c1be88b283f49664120a2bf679214"
 FILES = ["Qwen4-35B-A3B-OpenUncensored-Calib-NVFP4-Q8Dense-DFlash2.basalt"]
-# Q8_0 experts, converted from the GGUF as README.md says. No Hugging Face repo has this file.
-Q8_PACK = ("Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2.basalt", 62587133204,
-           "773d3a6cf51adca4a8f39e11be65b06632117a68ddb1a8f3274e76cc49afcdce")
+# Q8_0 experts, converted from the GGUF as README.md says, then the same pack after tools/thai_head.py.
+# No Hugging Face repo has these files. The first one found is used.
+Q8_PACKS = [("Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2-ThaiHead.basalt", 62587133204,
+             "7cb324d430329ad4cbbf69da569cb0d03af8308875e567c1eff3f2284e84ead8"),
+            ("Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2.basalt", 62587133204,
+             "773d3a6cf51adca4a8f39e11be65b06632117a68ddb1a8f3274e76cc49afcdce")]
 LOCAL_DIR = "/content/models"
 DRIVE_DIR = "/content/drive/MyDrive/models/qwen4-35b-a3b-uncensored-basalt"
 
@@ -98,7 +101,7 @@ def main():
     os.makedirs(LOCAL_DIR, exist_ok=True)
     drive_mounted = os.path.isdir("/content/drive/MyDrive")
 
-    if not get(*Q8_PACK, drive_mounted, on_hf=False):
+    if not any(get(*pack, drive_mounted, on_hf=False) for pack in Q8_PACKS):
         print(f"[no Q8_0 pack on local disk{' or Drive' if drive_mounted else ', Drive not mounted'}] use the NVFP4 pack")
         want = expected_hashes()
         assert set(want) == set(FILES), f"missing in repo: {set(FILES) - set(want)}"

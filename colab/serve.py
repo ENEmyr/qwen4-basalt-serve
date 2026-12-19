@@ -11,7 +11,8 @@ import urllib.request
 PORT = 8000
 CTX = 1048576
 # The first pack that prepare_model.py verified. It writes the .sha256 marker only after the hash check.
-PACKS = ["Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2.basalt",
+PACKS = ["Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2-ThaiHead.basalt",
+         "Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2.basalt",
          "Qwen4-35B-A3B-OpenUncensored-Calib-NVFP4-Q8Dense-DFlash2.basalt"]
 MODEL = next((p for p in (f"/content/models/{n}" for n in PACKS) if os.path.exists(p) and os.path.exists(p + ".sha256")), None)
 if MODEL is None:

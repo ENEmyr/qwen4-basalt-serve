@@ -8,8 +8,9 @@ export LD_LIBRARY_PATH="$BASALT/.venv/lib/python3.12/site-packages/nvidia/cu13/l
 # Memory targets: at most 18 GB of RAM reserved (17.5 GB measured, with a 515k chat parked in RAM) and about 2 GB of VRAM free.
 # --resident-budget-gib 7 keeps 7 GiB of experts in RAM. Basalt reads the experts that do not fit from the SSD.
 # --kv nvfp4 is the KV format that fits 524288 tokens beside the 2 GB of free VRAM. int8 does not fit.
-# The last line of options stops stray Chinese words in Thai answers: 0 of 32 answers had them, against 24 of 32 without it.
-exec "$BASALT/bin/basalt" serve "$HOME/models/qwen4-basalt/OpenUncensored_Qwen4-35B-A3B-Uncensored-NVFP4.basalt" \
+# The pack's Thai head (tools/thai_head.py) and the last line of options keep foreign letters out of Thai answers:
+# 1 and 2 of 32 answers had them, against 18 and 12 of 32 with the filter alone (thinking high and off).
+exec "$BASALT/bin/basalt" serve "$HOME/models/qwen4-basalt/OpenUncensored_Qwen4-35B-A3B-Uncensored-NVFP4-ThaiHead.basalt" \
   --alias qwen4-35b-a3b-uncensored \
   --kv nvfp4 --max-context 524288 --vision dynamic \
   --resident-budget-gib 7 --vram-reserve-mib 2048 \

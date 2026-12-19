@@ -15,7 +15,7 @@ Run these from the repo root after every change to a script:
 
 ```bash
 shellcheck local/*.sh colab/*.sh
-python3 -m py_compile colab/*.py
+python3 -m py_compile colab/*.py tools/*.py
 ```
 
 They do not start a server. A change to a server flag also needs a real run. The CLAUDE.md of each folder says what to measure.
@@ -27,3 +27,4 @@ They do not start a server. A change to a server flag also needs a real run. The
 - `basalt serve` starts a Python server (`serve.server`), and that server starts the `basalt` engine again when the engine stops. To stop Basalt, kill the Python server: `pkill -f "[s]erve.server"`. The brackets stop `pkill -f` from matching the shell that runs it.
 - The `--kv` format sets how many tokens of context fit in the VRAM that the weights leave free. `nvfp4` needs the least memory for each token, `int8` more, and `fp16` the most.
 - `--script-filter auto` samples a token again when its script is in neither the system prompt nor the last user message. The model puts stray Chinese and Russian words in Thai answers with any engine, so keep the filter on.
+- `local/serve.sh` serves, and `colab/serve.py` serves first, a pack that `tools/thai_head.py` wrote. Its output head lowers the score of other scripts in Thai text. The filter catches what the head lets through, so keep both.

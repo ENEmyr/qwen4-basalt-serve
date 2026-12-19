@@ -14,11 +14,12 @@ Official Basalt runs only on NVIDIA Blackwell cards. `colab/build_a100.sh` compi
 |---|---|---|
 | `local/serve.sh` | Local machine | Runs Basalt on a local Blackwell GPU. Its flags are set for an RTX 5070 Ti 16 GB. No Colab. |
 | `colab/start.sh` | Local machine | Gets the A100 build and checks its hash. Asks for an A100, then a G4, until one is free. Then uploads the build and runs `prepare_model.py` and `serve.py` on the VM. |
-| `colab/prepare_model.py` | VM, by `colab exec` | Gets a model file to `/content/models` and checks its sha256: the Q8_0 pack (62.6 GB) from local disk or Drive, else the NVFP4 pack (46.5 GB) from local disk, Drive or Hugging Face. |
-| `colab/serve.py` | VM, by `colab exec` | Installs the Basalt build that fits the GPU, stops an old server, then serves the Q8_0 pack, or the NVFP4 pack when there is no Q8_0 pack, on `127.0.0.1:8000` in the foreground. |
+| `colab/prepare_model.py` | VM, by `colab exec` | Gets a model file to `/content/models` and checks its sha256: a Q8_0 pack (62.6 GB) from local disk or Drive, the one with the Thai head first, else the NVFP4 pack (46.5 GB) from local disk, Drive or Hugging Face. |
+| `colab/serve.py` | VM, by `colab exec` | Installs the Basalt build that fits the GPU, stops an old server, then serves the first verified pack (Q8_0 with the Thai head, Q8_0, NVFP4) on `127.0.0.1:8000` in the foreground. |
 | `colab/tunnel.sh` | Local machine | Forwards `localhost:8000` to the VM through `colab ssh --proxy-mode`. |
 | `colab/build_a100.sh` | VM, by hand | Builds `basalt-a100.tar.gz` again. It takes about 10 minutes on an A100. |
 | `colab/basalt-a100.tar.gz.sha256` | Local machine | The hash that `start.sh` checks. |
+| `tools/thai_head.py` | Local machine or VM | Writes a copy of a pack with the Thai guard of `thai_head_factors.npz` in its output head. See [The Thai head](#the-thai-head). |
 
 ```mermaid
 flowchart LR
@@ -45,6 +46,17 @@ hf download geoffsym/OpenUncensored_Qwen4-35B-A3B-Uncensored-basalt OpenUncensor
   --revision e0f6a50acbec19a729fda6b23aa62726a79693c5 --local-dir ~/models/qwen4-basalt
 echo "ec1fc2e08c70c121be1e1eb425a25e789d1f25fdaabe05a9c07e7c612567e0f6  $HOME/models/qwen4-basalt/OpenUncensored_Qwen4-35B-A3B-Uncensored-NVFP4.basalt" | sha256sum -c
 ```
+
+Then add the [Thai head](#the-thai-head) from the repo root. The tool downloads the official output head, about 1 GB, from Hugging Face. It needs about 9 GiB of RAM and 34.4 GB of free disk, and takes about 2 minutes:
+
+```bash
+uv run --with numpy --with gguf==0.19.0 python tools/thai_head.py \
+  ~/models/qwen4-basalt/OpenUncensored_Qwen4-35B-A3B-Uncensored-NVFP4.basalt \
+  ~/models/qwen4-basalt/OpenUncensored_Qwen4-35B-A3B-Uncensored-NVFP4-ThaiHead.basalt
+echo "ec5c10856fe43231d1c688ac589e47424e21442c956b48911f1f2a857533b530  $HOME/models/qwen4-basalt/OpenUncensored_Qwen4-35B-A3B-Uncensored-NVFP4-ThaiHead.basalt" | sha256sum -c
+```
+
+`serve.sh` reads only the `-ThaiHead` file, so you can delete the first file after the check.
 
 The release has no CUDA runtime. The two `nvidia-*` packages supply `libcudart.so.13` and cuBLAS, and `serve.sh` adds them to `LD_LIBRARY_PATH`.
 
@@ -134,7 +146,7 @@ cd /content/basalt-a100
   --out /content/models/Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2.basalt
 ```
 
-The experts and the dense weights come from the GGUF. `--sections-from` takes the drafters and the vision encoder from the NVFP4 pack. `Q8_PACK` in `prepare_model.py` holds the size and the sha256 of the tested build. If your build has a different hash, put your values there.
+The experts and the dense weights come from the GGUF. `--sections-from` takes the drafters and the vision encoder from the NVFP4 pack. `Q8_PACKS` in `prepare_model.py` holds the size and the sha256 of the tested builds. If your build has a different hash, put your values there.
 
 A new VM has no copy of the pack, so keep one on Google Drive. Your Drive needs 62.6 GB free. Until the upload ends, DriveFS also keeps a copy of about 58 GB on the VM disk, so delete `/content/q8src` first.
 
@@ -156,7 +168,43 @@ A new VM has no copy of the pack, so keep one on Google Drive. Your Drive needs 
 
 ## Settings that both servers share
 
-Both servers start with `--script-filter auto --temperature 0.7 --top-p 0.8`. The model puts stray Chinese or Russian words in Thai answers, with any engine, and these flags stop most of them.
+Both servers start with `--script-filter auto --temperature 0.7 --top-p 0.8`. The model puts stray Chinese or Russian words in Thai answers, with any engine, and these flags stop most of them. The [Thai head](#the-thai-head) stops most of the rest.
+
+## The Thai head
+
+`tools/thai_head.py` adds the Thai script guard of [centillex/Qwen4-35B-A3B-GSQ-RCO-TH-GGUF](https://huggingface.co/centillex/Qwen4-35B-A3B-GSQ-RCO-TH-GGUF) to a pack. That model changes only the output head of the official model. The change is 4 directions plus rounding noise. `tools/thai_head_factors.npz` holds the 4 directions, taken from centillex's head and the ISTA-DASLab head it was made from, both Apache-2.0. The tool adds them to the official BF16 head and rounds the sum to the pack's head format. All other bytes of the pack stay the same. The OpenUncensored head is the official head, and the uncensoring is in the weights that the tool does not change.
+
+The tool stops when the pack's head is not the official head rounded the same way. It writes a new file and leaves the input file as it is.
+
+On the A100 VM, after `serve.py` has installed the A100 build, make the Q8_0 pack with the Thai head. The VM needs 62.6 GB of free disk. Close the tunnel first, because the commands stop the server and use SSH:
+
+```bash
+colab upload -s qwen tools/thai_head.py /content/thai_head.py
+colab upload -s qwen tools/thai_head_factors.npz /content/thai_head_factors.npz
+colab ssh -s qwen -- 'pkill -f "[s]erve.server"; rm -f /content/models/Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2-ThaiHead.basalt.sha256
+  pip install -q gguf==0.19.0 && python3 /content/thai_head.py \
+  /content/models/Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2.basalt \
+  /content/models/Qwen4-35B-A3B-OpenUncensored-Q8_0-DFlash2-ThaiHead.basalt' </dev/null
+colab exec -s qwen --timeout 0 -f colab/prepare_model.py
+colab exec -s qwen --timeout 0 -f colab/serve.py
+```
+
+`prepare_model.py` checks the new file and writes its marker. When Drive is mounted, it also keeps a copy there, so Drive needs 62.6 GB more. If your Q8_0 build has another hash, the tool prints another sha256 too. Put that value in `Q8_PACKS`: `prepare_model.py` skips a pack with an unknown hash, and `serve.py` then serves the Q8_0 pack without the head.
+
+Measured on 2026-12-19, with `--script-filter auto` on both packs:
+
+| Measure | RTX 5070 Ti, NVFP4: without / with the head | A100, Q8_0: without / with the head |
+|---|---|---|
+| Thai answers with letters of another script, of 32, thinking high | 18 / 1 | 11 / 0 |
+| The same, thinking off | 12 / 2 | 12 / 0 |
+| KLD to BF16, 21 conversations | 0.102 / 0.109 | 0.076 / 0.079 |
+| KLD to BF16, 70 conversations in 17 languages | 0.225 / 0.246 | 0.171 / 0.193 |
+| Exact tool calls from Thai requests, of 20 | 20 / 20 | 20 / 20 |
+| Python functions from Thai requests that pass their tests, of 16 | 16 / 16 | 16 / 16 |
+| English terms kept in Thai technical answers, of 78 | 67 / 65 | 65 / 64 |
+| Prose and Thai, tokens/s | 213 and 165 / 220 and 159 | not measured |
+
+The head costs most in Russian and Ukrainian text: on the RTX 5070 Ti, their KLD rose by 0.16 and 0.09. Translations from Thai to Russian, Japanese, Chinese and Korean, and Chinese strings asked for in Thai answers, still came out right, 12 of 12. Thai answers have about half as many English words as before.
 
 ## Measured on 2026-12-15
 
@@ -187,7 +235,7 @@ The A100 answers 4 requests at the same time, at 333 tokens/s in total.
 ## Not tested
 
 - The server on a G4. The install step ran on an A100 VM, and the official build then refused the A100, as expected.
-- A new VM that gets the Q8_0 pack from Drive with `DRIVE=1 ./colab/start.sh`. The upload to Drive ran once, and Drive reported success.
+- A new VM that gets the Q8_0 pack with the Thai head from Drive. The Q8_0 pack without it came from Drive to a new VM once.
 - The Q8_0 pack on a G4. With `DRIVE=1`, a G4 serves it too.
 - How long Colab keeps the VM when no client sends requests.
 - `build_a100.sh` from start to end in its current form. Its patch steps ran on the fork's source and gave the same patch as the shipped build.
